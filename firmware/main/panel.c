@@ -84,7 +84,13 @@ void panel_init(void) {
   wait_ms(100);
 }
 
-static bool show_v10(const uint8_t *frame) {
+// Quick refresh without flashing: the panel compares with the old picture. A full one now and then clears ghosting.
+#define FULL_EVERY 8
+static int since_full;
+
+static bool show_v10(const uint8_t *frame, const uint8_t *old) {
+  bool fast = old && since_full < FULL_EVERY;
+  since_full = fast ? since_full + 1 : 0;
   command(0x12, NULL, 0);  // load the defaults
   wait_ms(10);
   if (!wait_idle("defaults")) return false;
@@ -93,12 +99,12 @@ static bool show_v10(const uint8_t *frame) {
   CMD(0x11, 0x01);                    // columns count up, lines count down: line 0 is on the left
   CMD(0x44, 0x00, 0x0F);              // columns 0 to 15, 8 dots each
   CMD(0x45, 0xF9, 0x00, 0x00, 0x00);  // lines 249 to 0
-  CMD(0x3C, 0x05);                    // white border
+  CMD(0x3C, fast ? 0x80 : 0x05);      // border: untouched by the quick refresh, else white
   CMD(0x18, 0x80);                    // built-in temperature sensor
 
   write_ram(0x24, frame);
-  write_ram(0x26, frame);
-  CMD(0x22, 0xF7);  // full refresh, then power down
+  write_ram(0x26, fast ? old : frame);
+  CMD(0x22, fast ? 0xFF : 0xF7);  // quick or full refresh, then power off
   command(0x20, NULL, 0);
   wait_ms(10);
   if (!wait_idle("refresh")) return false;
@@ -141,7 +147,7 @@ static bool show_v12(const uint8_t *frame) {
   return true;
 }
 
-bool panel_show(const uint8_t *frame) {
+bool panel_show(const uint8_t *frame, const uint8_t *old) {
   gpio_set_level(PIN_RESET, 0);
   wait_ms(100);
   gpio_set_level(PIN_RESET, 1);
@@ -150,5 +156,5 @@ bool panel_show(const uint8_t *frame) {
   bool v12 = gpio_get_level(PIN_BUSY);
   busy_level = v12 ? 0 : 1;
   ESP_LOGI(TAG, "board %s", v12 ? "V1.2" : "V1.0");
-  return v12 ? show_v12(frame) : show_v10(frame);
+  return v12 ? show_v12(frame) : show_v10(frame, old);
 }

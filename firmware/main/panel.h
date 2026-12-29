@@ -7,5 +7,6 @@
 #define PANEL_BYTES (16 * 250)
 
 void panel_init(void);
-// Shows a frame with a full refresh, then lets the panel sleep. False if it does not answer.
-bool panel_show(const uint8_t *frame);
+// Shows a frame, then lets the panel sleep. False if it does not answer.
+// Pass the picture on the panel as `old` for a quick refresh, NULL for a full one. Board V1.2 always does a full one.
+bool panel_show(const uint8_t *frame, const uint8_t *old);

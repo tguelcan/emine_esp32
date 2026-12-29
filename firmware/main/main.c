@@ -44,8 +44,11 @@ void app_main(void) {
 
   const int count = (frames_end - frames_start) / PANEL_BYTES;
   int frame = 0;
+  const uint8_t *shown = NULL;
   for (;;) {
-    bool ok = panel_show(frames_start + frame * PANEL_BYTES);
+    const uint8_t *picture = frames_start + frame * PANEL_BYTES;
+    bool ok = panel_show(picture, shown);
+    shown = picture;
     ESP_LOGI("demo", "card %d of %d: %s", frame + 1, count, ok ? "ok" : "failed");
     int before = frame;
     while (frame == before) {
