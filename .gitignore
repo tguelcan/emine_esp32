@@ -1,0 +1,9 @@
+node_modules/
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+server/samples/
+*.db
+*.db-shm
+*.db-wal
+firmware/main/frames.bin

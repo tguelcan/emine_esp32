@@ -1,0 +1,251 @@
+import { join } from 'node:path';
+import { createCanvas, GlobalFonts, loadImage, type SKRSContext2D } from '@napi-rs/canvas';
+import type { Card } from './card.ts';
+
+const FONTS = join(import.meta.dir, '../fonts');
+GlobalFonts.registerFromPath(join(FONTS, 'Inter-Medium.ttf'), 'Paper');
+GlobalFonts.registerFromPath(join(FONTS, 'Inter-SemiBold.ttf'), 'PaperBold');
+
+export interface Screen {
+	width: number;
+	height: number;
+}
+
+/** Everything darker than this becomes a black dot. */
+const THRESHOLD = 170;
+const SMALL = 13;
+const LABEL = 11;
+/** Room for the button labels on the right. */
+const STRIP = 32;
+const IMAGE = 83;
+
+type Weight = 'Paper' | 'PaperBold';
+
+interface Block {
+	height: number;
+	draw: (y: number) => void;
+}
+
+function shorten(ctx: SKRSContext2D, value: string, width: number): string {
+	if (ctx.measureText(value).width <= width) return value;
+	let cut = [...value];
+	while (cut.length && ctx.measureText(`${cut.join('').trimEnd()}…`).width > width)
+		cut = cut.slice(0, -1);
+	return `${cut.join('').trimEnd()}…`;
+}
+
+function wrap(ctx: SKRSContext2D, value: string, width: number, max: number): string[] {
+	const lines: string[] = [];
+	let words = value.split(' ');
+	while (words.length) {
+		if (lines.length === max - 1) return [...lines, shorten(ctx, words.join(' '), width)];
+		let count = 1;
+		while (
+			count < words.length &&
+			ctx.measureText(words.slice(0, count + 1).join(' ')).width <= width
+		)
+			count++;
+		lines.push(shorten(ctx, words.slice(0, count).join(' '), width));
+		words = words.slice(count);
+	}
+	return lines;
+}
+
+function font(ctx: SKRSContext2D, size: number, weight: Weight): void {
+	ctx.font = `${size}px ${weight}`;
+}
+
+function textBlock(
+	ctx: SKRSContext2D,
+	lines: string[],
+	x: number,
+	size: number,
+	weight: Weight
+): Block {
+	const step = Math.round(size * 1.25);
+	return {
+		height: step * lines.length,
+		draw: (y) => {
+			font(ctx, size, weight);
+			ctx.fillStyle = '#000';
+			lines.forEach((line, i) => {
+				ctx.fillText(line, x, y + step * i + Math.round(size * 0.97));
+			});
+		}
+	};
+}
+
+/** The largest size that keeps the headline on one line, otherwise two smaller lines. */
+function headline(ctx: SKRSContext2D, value: string, x: number, width: number): Block {
+	for (const size of [22, 20, 18, 16, 14]) {
+		font(ctx, size, 'PaperBold');
+		if (ctx.measureText(value).width <= width) return textBlock(ctx, [value], x, size, 'PaperBold');
+	}
+	return textBlock(ctx, wrap(ctx, value, width, 2), x, 14, 'PaperBold');
+}
+
+function buttons(ctx: SKRSContext2D, card: Card, focus: number, x: number, width: number) {
+	font(ctx, 12, 'PaperBold');
+	const gap = 5;
+	const sizes = card.choices.map((c) => Math.ceil(ctx.measureText(c.label).width) + 20);
+	if (sizes.reduce((sum, w) => sum + w, gap * (sizes.length - 1)) > width) return undefined;
+	const above = 4;
+	const block: Block = {
+		height: 24 + above,
+		draw: (top) => {
+			const y = top + above;
+			font(ctx, 12, 'PaperBold');
+			let left = x;
+			card.choices.forEach((choice, i) => {
+				const w = sizes[i] ?? 0;
+				ctx.beginPath();
+				ctx.roundRect(left + 0.5, y + 0.5, w - 1, 23, 11.5);
+				ctx.fillStyle = '#000';
+				if (i === focus) ctx.fill();
+				else ctx.stroke();
+				ctx.fillStyle = i === focus ? '#fff' : '#000';
+				ctx.fillText(choice.label, left + 10, y + 16);
+				left += w + gap;
+			});
+		}
+	};
+	return block;
+}
+
+function rows(ctx: SKRSContext2D, card: Card, focus: number, x: number, width: number): Block {
+	const height = 24;
+	return {
+		height: height * card.choices.length,
+		draw: (y) => {
+			card.choices.forEach((choice, i) => {
+				const top = y + i * height;
+				font(ctx, SMALL, i === focus ? 'PaperBold' : 'Paper');
+				if (i === focus) {
+					ctx.fillStyle = '#000';
+					ctx.beginPath();
+					ctx.roundRect(x - 8, top, width + 8, height - 1, 4);
+					ctx.fill();
+				}
+				ctx.fillStyle = i === focus ? '#fff' : '#000';
+				ctx.fillText(shorten(ctx, choice.label, width - 8), x, top + 16);
+			});
+		}
+	};
+}
+
+function bar(ctx: SKRSContext2D, progress: number, x: number, width: number): Block {
+	return {
+		height: 9,
+		draw: (y) => {
+			ctx.beginPath();
+			ctx.roundRect(x + 0.5, y + 0.5, width - 1, 8, 4);
+			ctx.stroke();
+			ctx.save();
+			ctx.clip();
+			ctx.fillStyle = '#000';
+			ctx.fillRect(x, y, Math.round(width * progress), 9);
+			ctx.restore();
+		}
+	};
+}
+
+/** Draws one card in shades of grey. The device only ever sees the packed result of `pack`. */
+async function paint(card: Card, screen: Screen, focus: number) {
+	const canvas = createCanvas(screen.width, screen.height);
+	const ctx = canvas.getContext('2d');
+	ctx.fillStyle = '#fff';
+	ctx.fillRect(0, 0, screen.width, screen.height);
+	ctx.strokeStyle = '#000';
+	ctx.lineWidth = 1;
+
+	let x = 18;
+	if (card.image) {
+		const picture = await loadImage(Buffer.from(card.image));
+		const scale = Math.min(IMAGE / picture.width, screen.height / picture.height);
+		const w = Math.round(picture.width * scale);
+		const h = Math.round(picture.height * scale);
+		ctx.drawImage(picture, Math.round((IMAGE - w) / 2), screen.height - h, w, h);
+		x = IMAGE + 8;
+	}
+	const width = screen.width - STRIP - 4 - x;
+
+	const small = (value: string) => {
+		font(ctx, SMALL, 'Paper');
+		return textBlock(ctx, [shorten(ctx, value, width)], x, SMALL, 'Paper');
+	};
+	const blocks: Block[] = [];
+	if (card.eyebrow) blocks.push(small(card.eyebrow));
+	if (card.headline) blocks.push(headline(ctx, card.headline, x, width));
+	blocks.push(...card.lines.map(small));
+	if (card.progress !== undefined) blocks.push(bar(ctx, card.progress, x, width));
+	if (card.choices.length)
+		blocks.push(buttons(ctx, card, focus, x, width) ?? rows(ctx, card, focus, x, width));
+
+	const content = blocks.reduce((sum, block) => sum + block.height, 0);
+	const free = screen.height - content;
+	const gap = Math.max(0, Math.min(4, Math.floor(free / (blocks.length + 1))));
+	let y = Math.max(0, Math.round((free - gap * (blocks.length - 1)) / 2));
+	for (const block of blocks) {
+		block.draw(y);
+		y += block.height + gap;
+	}
+
+	font(ctx, LABEL, 'Paper');
+	ctx.fillStyle = '#000';
+	ctx.textAlign = 'right';
+	if (card.menu) ctx.fillText(card.menu, screen.width - 5, 16);
+	if (card.exit) ctx.fillText(card.exit, screen.width - 5, screen.height - 9);
+	return ctx;
+}
+
+/** True for every black dot, row by row. */
+async function dots(card: Card, screen: Screen, focus: number): Promise<Uint8Array> {
+	const ctx = await paint(card, screen, focus);
+	const { data } = ctx.getImageData(0, 0, screen.width, screen.height);
+	const out = new Uint8Array(screen.width * screen.height);
+	for (let i = 0; i < out.length; i++) {
+		const p = i * 4;
+		const grey = (data[p] ?? 0) * 0.3 + (data[p + 1] ?? 0) * 0.59 + (data[p + 2] ?? 0) * 0.11;
+		out[i] = grey < THRESHOLD ? 1 : 0;
+	}
+	return out;
+}
+
+/**
+ * Packs dots the way the panel reads them: the screen lies on its side, so each panel line is one
+ * screen column, starting at the left edge. Eight dots per byte, 1 is white.
+ */
+export function pack(black: Uint8Array, { width, height }: Screen): Uint8Array {
+	const stride = Math.ceil(height / 8);
+	const out = new Uint8Array(stride * width).fill(0xff);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++)
+			if (black[y * width + x]) {
+				const at = x * stride + (y >> 3);
+				out[at] = (out[at] ?? 0) & ~(0x80 >> (y & 7));
+			}
+	return out;
+}
+
+/** One finished frame per choice, so turning the dial needs no network. */
+export async function renderFrames(card: Card, screen: Screen): Promise<Uint8Array[]> {
+	const count = Math.max(1, card.choices.length);
+	return Promise.all(
+		Array.from({ length: count }, async (_, focus) => pack(await dots(card, screen, focus), screen))
+	);
+}
+
+/** The same dots as a PNG, for looking at a card without a device. */
+export async function renderPng(card: Card, screen: Screen, scale = 2): Promise<Buffer> {
+	const black = await dots(card, screen, card.focus);
+	const canvas = createCanvas(screen.width * scale, screen.height * scale);
+	const ctx = canvas.getContext('2d');
+	ctx.fillStyle = '#fff';
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.fillStyle = '#000';
+	black.forEach((on, i) => {
+		if (on)
+			ctx.fillRect((i % screen.width) * scale, Math.floor(i / screen.width) * scale, scale, scale);
+	});
+	return canvas.toBuffer('image/png');
+}

@@ -1,0 +1,54 @@
+# Interface, version 1
+
+Every key goes into `Authorization: Bearer <key>`. Errors answer `{"error": "..."}`.
+
+## For the device
+
+| Request | Answer |
+| --- | --- |
+| `POST /v1/devices` `{"width":250,"height":122}` | `201` `{"id","token","code","minutes"}`. The token is the device's key and is shown only here. |
+| `GET /v1/frame` | `200` with the picture, `204` nothing to show, `304` unchanged (send `If-None-Match`), `401` register again |
+| `POST /v1/input` `{"kind":"choice","card":"…","index":0}` | `204`, or `409` if the card has changed in the meantime |
+| `POST /v1/input` `{"kind":"menu"}` or `{"kind":"exit"}` | `204` |
+
+Until an app has claimed the device, the picture shows the pairing code.
+
+**Picture:** `X-Frames` pictures follow each other, one per choice, each with that choice selected.
+The dial moves through them without asking the server. `X-Focus` is the one to start with, `X-Card`
+is the id of the card, percent-encoded.
+
+One picture is `width` lines of `height / 8` bytes, rounded up. The screen lies on its side: the
+first line is the leftmost column, from top to bottom. The highest bit comes first, 1 is white.
+
+## For the app
+
+| Request | Answer |
+| --- | --- |
+| `POST /v1/claims` `{"code":"482913"}` | `201` `{"id","width","height"}`, `404` unknown or expired |
+| `PUT /v1/devices/:id/card` | `204` |
+| `DELETE /v1/devices/:id/card` | `204`, the device keeps its last picture |
+| `GET /v1/devices/:id/inputs?after=0` | List of `{"seq","kind","card","choice","at"}`. Pass the last `seq` as `after` next time. That also confirms receipt. |
+| `DELETE /v1/devices/:id` | `204`, the device loses access |
+
+**Card:** only `id` and something to show are required.
+
+```json
+{
+  "id": "table-1",
+  "eyebrow": "Tonight",
+  "headline": "Book a table for two?",
+  "lines": ["Da Marco · today, 19:30"],
+  "progress": 0.5,
+  "choices": [{ "id": "yes", "label": "Yes" }, { "id": "later", "label": "Later" }],
+  "focus": 1,
+  "menu": "Menu",
+  "exit": "Back",
+  "image": "<PNG as base64>"
+}
+```
+
+Up to three lines and three choices. Short choices become buttons, long ones become rows. The image
+stands at the bottom left, 83 dots wide at most. Put the choice that does no harm into `focus`, so
+an accidental press has no effect.
+
+Cards are gone after a restart of the server. An app sends its current card again from time to time.

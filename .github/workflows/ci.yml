@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+# Minutes are free for public repositories only.
+jobs:
+  server:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run check
+      - run: bun test
+      - run: bun run samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames
+          path: firmware/main/frames.bin
+  firmware:
+    needs: server
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: frames
+          path: firmware/main
+      - run: . $IDF_PATH/export.sh && cd firmware && idf.py build && ./merge.sh
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: firmware/build/emine-esp32.bin
