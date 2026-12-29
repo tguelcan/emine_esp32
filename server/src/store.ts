@@ -12,6 +12,7 @@ export interface Device extends Screen {
 /** What someone did on the device, waiting for the app to pick it up. */
 export interface Input {
 	seq: number;
+	device: string;
 	card: string | null;
 	/** `choice`, `menu` or `exit`. */
 	kind: 'choice' | 'menu' | 'exit';
@@ -21,7 +22,7 @@ export interface Input {
 
 export const CODE_MINUTES = 10;
 const MAX_WAITING = 1000;
-const MAX_INPUTS = 50;
+const MAX_INPUTS = 1000;
 
 const hash = (token: string) => new Bun.CryptoHasher('sha256').update(token).digest('hex');
 const random = (bytes: number) =>
@@ -42,7 +43,10 @@ export class Store {
 	private db: Database;
 	private cards = new Map<string, Card>();
 	private inputs = new Map<string, Input[]>();
+	private waiting = new Map<string, Set<() => void>>();
 	private seq = Date.now();
+	/** Changes with every start, so an app notices that its cards are gone. */
+	readonly run = random(6);
 
 	constructor(
 		path: string,
@@ -107,7 +111,6 @@ export class Store {
 	remove(id: string): void {
 		this.db.query('DELETE FROM device WHERE id = ?').run(id);
 		this.cards.delete(id);
-		this.inputs.delete(id);
 	}
 
 	card(id: string): Card | undefined {
@@ -122,16 +125,36 @@ export class Store {
 		this.cards.delete(id);
 	}
 
-	addInput(id: string, input: Omit<Input, 'seq' | 'at'>): void {
-		const entry = { ...input, seq: ++this.seq, at: new Date(this.now()).toISOString() };
-		this.inputs.set(id, [...(this.inputs.get(id) ?? []), entry].slice(-MAX_INPUTS));
+	addInput({ id, app }: Device, input: Omit<Input, 'seq' | 'device' | 'at'>): void {
+		if (!app) return;
+		const at = new Date(this.now()).toISOString();
+		const entry = { ...input, seq: ++this.seq, device: id, at };
+		this.inputs.set(app, [...(this.inputs.get(app) ?? []), entry].slice(-MAX_INPUTS));
+		for (const wake of this.waiting.get(app) ?? []) wake();
 	}
 
-	/** Everything after `seq`. Older entries count as received and are dropped. */
-	inputsAfter(id: string, seq: number): Input[] {
-		const rest = (this.inputs.get(id) ?? []).filter((input) => input.seq > seq);
-		this.inputs.set(id, rest);
+	/** Everything on the app's devices after `seq`. Older entries count as received and are dropped. */
+	inputsAfter(app: string, seq: number): Input[] {
+		const rest = (this.inputs.get(app) ?? []).filter((input) => input.seq > seq);
+		this.inputs.set(app, rest);
 		return rest;
+	}
+
+	/** Resolves with the next press on one of the app's devices, or after `ms`. */
+	nextInput(app: string, ms: number, signal?: AbortSignal): Promise<void> {
+		return new Promise((resolve) => {
+			const waiting = this.waiting.get(app) ?? new Set();
+			this.waiting.set(app, waiting);
+			const done = () => {
+				clearTimeout(timer);
+				waiting.delete(done);
+				signal?.removeEventListener('abort', done);
+				resolve();
+			};
+			const timer = setTimeout(done, ms);
+			waiting.add(done);
+			signal?.addEventListener('abort', done);
+		});
 	}
 
 	close(): void {

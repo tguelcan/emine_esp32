@@ -114,7 +114,6 @@ describe('cards', () => {
 	test('another app can neither see nor change the device', async () => {
 		const { id } = await pair();
 		expect((await call('PUT', `/v1/devices/${id}/card`, OTHER, card)).status).toBe(404);
-		expect((await call('GET', `/v1/devices/${id}/inputs`, OTHER)).status).toBe(404);
 		expect((await call('DELETE', `/v1/devices/${id}`, OTHER)).status).toBe(404);
 	});
 	test('a removed device loses access', async () => {
@@ -150,13 +149,25 @@ describe('inputs', () => {
 		const press = { kind: 'choice', card: 'table', index: 0 };
 		expect((await call('POST', '/v1/input', device.token, press)).status).toBe(204);
 		const read = async (after = 0) =>
-			(await (await call('GET', `/v1/devices/${device.id}/inputs?after=${after}`, KEY)).json()) as {
+			(await (await call('GET', `/v1/inputs?after=${after}`, KEY)).json()).inputs as {
 				seq: number;
+				device: string;
 				choice: string;
 			}[];
+		expect((await (await call('GET', '/v1/inputs', OTHER)).json()).inputs).toEqual([]);
 		const [first] = await read();
-		expect(first?.choice).toBe('yes');
+		expect(first).toMatchObject({ device: device.id, choice: 'yes' });
 		expect(await read(first?.seq)).toEqual([]);
+	});
+	test('an app that waits hears of a press right away', async () => {
+		const device = await pair();
+		const waiting = call('GET', '/v1/inputs?wait=25', KEY);
+		await Bun.sleep(5);
+		await call('POST', '/v1/input', device.token, { kind: 'menu' });
+		expect((await (await waiting).json()).inputs).toMatchObject([{ kind: 'menu' }]);
+	});
+	test('nobody waits forever', async () => {
+		expect((await call('GET', '/v1/inputs?wait=26', KEY)).status).toBe(400);
 	});
 	test('a press for a card that is gone does not count', async () => {
 		const device = await pair();
@@ -189,7 +200,7 @@ test('an answer names the card just as the device received it', async () => {
 	const received = (await call('GET', '/v1/frame', device.token)).headers.get('x-card');
 	const press = { kind: 'choice', card: received, index: 1 };
 	expect((await call('POST', '/v1/input', device.token, press)).status).toBe(204);
-	const inputs = await (await call('GET', `/v1/devices/${device.id}/inputs`, KEY)).json();
+	const inputs = await (await call('GET', '/v1/inputs', KEY)).json();
 	expect(JSON.stringify(inputs)).toContain(JSON.stringify(odd.id));
 });
 

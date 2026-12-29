@@ -18,6 +18,7 @@ export interface Options {
 }
 
 const MAX_BODY = 128 * 1024;
+const MAX_WAIT_SECONDS = 25;
 
 class HttpError extends Error {
 	constructor(
@@ -57,6 +58,13 @@ function side(value: unknown, name: string): number {
 	if (!Number.isInteger(value) || (value as number) < 64 || (value as number) > 1200)
 		throw new HttpError(400, `${name} must be between 64 and 1200`);
 	return value as number;
+}
+
+function whole(url: URL, name: string, max: number): number {
+	const value = Number(url.searchParams.get(name) ?? 0);
+	if (!Number.isSafeInteger(value) || value < 0 || value > max)
+		throw new HttpError(400, `${name} must be a whole number up to ${max}`);
+	return value;
 }
 
 export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: Options) {
@@ -123,7 +131,7 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 		const data = await body(request);
 		const card = store.card(device.id);
 		if (data.kind === 'menu' || data.kind === 'exit') {
-			store.addInput(device.id, { kind: data.kind, card: card?.id ?? null });
+			store.addInput(device, { kind: data.kind, card: card?.id ?? null });
 			return new Response(null, { status: 204 });
 		}
 		if (data.kind !== 'choice') throw new HttpError(400, 'kind must be choice, menu or exit');
@@ -132,7 +140,7 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 			throw new HttpError(409, 'card has changed');
 		const choice = card.choices[Number.isInteger(data.index) ? (data.index as number) : -1];
 		if (!choice) throw new HttpError(400, 'index must be the index of a choice');
-		store.addInput(device.id, { kind: 'choice', card: card.id, choice: choice.id });
+		store.addInput(device, { kind: 'choice', card: card.id, choice: choice.id });
 		return new Response(null, { status: 204 });
 	}
 
@@ -158,6 +166,17 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 				return frame(request);
 			case 'POST /v1/input':
 				return input(request);
+			case 'GET /v1/inputs': {
+				const app = appOf(request, address);
+				const after = whole(url, 'after', Number.MAX_SAFE_INTEGER);
+				const wait = whole(url, 'wait', MAX_WAIT_SECONDS);
+				let inputs = store.inputsAfter(app, after);
+				if (!inputs.length && wait) {
+					await store.nextInput(app, wait * 1000, request.signal);
+					inputs = store.inputsAfter(app, after);
+				}
+				return json({ run: store.run, inputs });
+			}
 			case 'POST /v1/claims': {
 				const app = appOf(request, address);
 				const { code } = await body(request);
@@ -167,7 +186,7 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 				throw new HttpError(404, 'unknown or expired code');
 			}
 		}
-		const match = /^(\S+) \/v1\/devices\/([\w-]+)(?:\/(card|inputs))?$/.exec(at);
+		const match = /^(\S+) \/v1\/devices\/([\w-]+)(?:\/(card))?$/.exec(at);
 		if (match?.[2]) {
 			const [, method, id, part] = match;
 			const device = owned(request, id, address);
@@ -183,11 +202,6 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 			if (method === 'DELETE' && part === 'card') {
 				store.clear(device.id);
 				return new Response(null, { status: 204 });
-			}
-			if (method === 'GET' && part === 'inputs') {
-				const after = Number(url.searchParams.get('after') ?? 0);
-				if (!Number.isSafeInteger(after)) throw new HttpError(400, 'after must be a number');
-				return json(store.inputsAfter(device.id, after));
 			}
 			if (method === 'DELETE' && !part) {
 				store.remove(device.id);

@@ -26,6 +26,8 @@ const app = createApp({
 const server = Bun.serve({
 	port: Number(process.env.PORT ?? 3000),
 	maxRequestBodySize: 256 * 1024,
+	// Longer than an app may wait for a press.
+	idleTimeout: 60,
 	fetch: (request, server) => app(request, server.requestIP(request)?.address)
 });
 console.log(`listening on ${server.port}`);

@@ -27,7 +27,7 @@ first line is the leftmost column, from top to bottom. The highest bit comes fir
 | `POST /v1/claims` `{"code":"482913"}` | `201` `{"id","width","height"}`, `404` unknown or expired |
 | `PUT /v1/devices/:id/card` | `204` |
 | `DELETE /v1/devices/:id/card` | `204`, the device keeps its last picture |
-| `GET /v1/devices/:id/inputs?after=0` | List of `{"seq","kind","card","choice","at"}`. Pass the last `seq` as `after` next time. That also confirms receipt. |
+| `GET /v1/inputs?after=0&wait=25` | `{"run","inputs"}`: presses on all your devices, as `{"seq","device","kind","card","choice","at"}`. Waits up to `wait` seconds for the first one. Pass the last `seq` as `after` next time, that also confirms receipt. |
 | `DELETE /v1/devices/:id` | `204`, the device loses access |
 
 **Card:** only `id` and something to show are required.
@@ -51,4 +51,5 @@ Up to three lines and three choices. Short choices become buttons, long ones bec
 stands at the bottom left, 83 dots wide at most. Put the choice that does no harm into `focus`, so
 an accidental press has no effect.
 
-Cards are gone after a restart of the server. An app sends its current card again from time to time.
+Cards are gone after a restart of the server. `run` then has a new value, and the app sends its current
+cards again.
