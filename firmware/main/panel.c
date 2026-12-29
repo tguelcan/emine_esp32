@@ -148,13 +148,17 @@ static bool show_v12(const uint8_t *frame) {
 }
 
 bool panel_show(const uint8_t *frame, const uint8_t *old) {
+  static enum { UNKNOWN, V10, V12 } board;
+  // Generous the first time, as the level of an idle panel tells which board this is.
   gpio_set_level(PIN_RESET, 0);
-  wait_ms(100);
+  wait_ms(board ? 10 : 100);
   gpio_set_level(PIN_RESET, 1);
-  wait_ms(200);
-  // The panel idles after a reset, so the level tells which board this is.
-  bool v12 = gpio_get_level(PIN_BUSY);
-  busy_level = v12 ? 0 : 1;
-  ESP_LOGI(TAG, "board %s", v12 ? "V1.2" : "V1.0");
-  return v12 ? show_v12(frame) : show_v10(frame, old);
+  wait_ms(board ? 10 : 200);
+  if (!board) {
+    board = gpio_get_level(PIN_BUSY) ? V12 : V10;
+    busy_level = board == V12 ? 0 : 1;
+    ESP_LOGI(TAG, "board %s", board == V12 ? "V1.2" : "V1.0");
+  }
+  if (!wait_idle("reset")) return false;
+  return board == V12 ? show_v12(frame) : show_v10(frame, old);
 }

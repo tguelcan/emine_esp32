@@ -15,7 +15,7 @@ Until an app has claimed the device, the picture shows the pairing code.
 
 **Picture:** `X-Frames` pictures follow each other, one per choice, each with that choice selected.
 The dial moves through them without asking the server. `X-Focus` is the one to start with, `X-Card`
-is the id of the card, percent-encoded.
+is the id of the card, percent-encoded. Send it back in `card` just as it came.
 
 One picture is `width` lines of `height / 8` bytes, rounded up. The screen lies on its side: the
 first line is the leftmost column, from top to bottom. The highest bit comes first, 1 is white.

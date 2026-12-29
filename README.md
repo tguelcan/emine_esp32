@@ -17,8 +17,13 @@ buttons send an answer back.
 
 ## State
 
-The server covers pairing, cards and inputs. The firmware is a demo that shows sample cards.
-Wi-Fi setup and talking to the server come next.
+Early. The device joins Wi-Fi, pairs, shows cards and sends answers. Updates over Wi-Fi come later.
+
+## Set up a device
+
+Open `/setup` on the server in Chrome or Edge on a computer, connect the device over USB and follow
+the steps. The page installs the newest build of `main` and asks for the Wi-Fi
+([Improv](https://www.improv-wifi.com/serial/)). The password goes over the cable, never to the server.
 
 ## Device
 
@@ -55,6 +60,9 @@ cd server && bun install && bun run samples
 cd ../firmware && idf.py build && idf.py flash
 ```
 
+`idf.py menuconfig`, menu “Desk card”, sets the address of your own server.
+
 ## License
 
 [MIT](LICENSE). The font Inter is under the [SIL Open Font License](server/fonts/LICENSE.txt).
+The setup page uses [ESP Web Tools](https://github.com/esphome/esp-web-tools), Apache 2.0.

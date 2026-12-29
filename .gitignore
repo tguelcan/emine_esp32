@@ -6,4 +6,4 @@ server/samples/
 *.db
 *.db-shm
 *.db-wal
-firmware/main/frames.bin
+firmware/main/*.bin

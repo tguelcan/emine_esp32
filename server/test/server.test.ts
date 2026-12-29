@@ -21,6 +21,7 @@ const card = {
 
 let time: number;
 let app: ReturnType<typeof createApp>;
+let fetched: string[];
 
 const call = (method: string, path: string, key?: string, data?: unknown, headers = {}) =>
 	app(
@@ -45,13 +46,18 @@ async function pair() {
 
 beforeEach(() => {
 	time = 1_800_000_000_000;
+	fetched = [];
 	app = createApp({
 		store: new Store(':memory:', () => time),
 		apps: new Map([
 			['one', KEY],
 			['two', OTHER]
 		]),
-		pairHint: 'example.com/pair'
+		pairHint: 'example.com/pair',
+		fetchFile: async (url) => {
+			fetched.push(url);
+			return url.endsWith('version.txt') ? new Response('1.2.3\n') : new Response('bytes');
+		}
 	});
 });
 
@@ -173,5 +179,45 @@ describe('drawing', () => {
 		const [bytes] = await renderFrames(parseCard(long), screen);
 		// The last 32 panel lines are the 32 columns on the right.
 		expect(bytes?.subarray(-32 * 16).every((byte) => byte === 0xff)).toBe(true);
+	});
+});
+
+test('an answer names the card just as the device received it', async () => {
+	const device = await pair();
+	const odd = { ...card, id: 'tisch "für 2"/ä' };
+	expect((await call('PUT', `/v1/devices/${device.id}/card`, KEY, odd)).status).toBe(204);
+	const received = (await call('GET', '/v1/frame', device.token)).headers.get('x-card');
+	const press = { kind: 'choice', card: received, index: 1 };
+	expect((await call('POST', '/v1/input', device.token, press)).status).toBe(204);
+	const inputs = await (await call('GET', `/v1/devices/${device.id}/inputs`, KEY)).json();
+	expect(JSON.stringify(inputs)).toContain(JSON.stringify(odd.id));
+});
+
+describe('setup page', () => {
+	test('offers every part of the released firmware once', async () => {
+		const manifest = await (await call('GET', '/setup/manifest.json')).json();
+		expect(manifest.version).toBe('1.2.3');
+		const parts = manifest.builds[0].parts as { path: string; offset: number }[];
+		expect(parts.map((part) => part.offset)).toEqual([0, 0x8000, 0xd000, 0x10000]);
+		for (const { path } of [...parts, ...parts]) {
+			const file = await call('GET', path);
+			expect(await file.text()).toBe('bytes');
+		}
+		expect(fetched).toHaveLength(5);
+	});
+	test('loads its script from this server and nothing else', async () => {
+		const page = await call('GET', '/setup');
+		expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
+		const script = /src="([^"]+)"/.exec(await page.text())?.[1] ?? '';
+		expect((await call('GET', script)).status).toBe(200);
+	});
+	test('serves no other files', async () => {
+		for (const path of [
+			'/setup/tools/../setup.ts',
+			'/setup/tools/package.json',
+			'/setup/firmware/evil.bin',
+			'/setup/x'
+		])
+			expect((await call('GET', path)).status).toBe(404);
 	});
 });

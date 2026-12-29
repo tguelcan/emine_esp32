@@ -1,0 +1,12 @@
+menu "Desk card"
+    config DESK_SERVER_URL
+        string "Address of the card server"
+        default "https://server-production-02cc4d5a.up.railway.app"
+        help
+            Without a slash at the end. Use your own if you run one.
+    config DESK_NEXT_URL
+        string "Page the browser opens after Wi-Fi setup"
+        default ""
+        help
+            Where people enter the pairing code. Empty: the browser stays on the setup page.
+endmenu

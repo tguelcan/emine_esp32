@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { type Card, InvalidCard, parseCard } from './card.ts';
 import { Limit } from './limit.ts';
 import { renderFrames } from './render.ts';
+import { createSetup, type FetchFile } from './setup.ts';
 import { CODE_MINUTES, type Device, type Store } from './store.ts';
 
 export interface Options {
@@ -12,6 +13,8 @@ export interface Options {
 	pairHint?: string;
 	/** Header a trusted proxy writes the caller's address to. */
 	addressHeader?: string;
+	/** Reads the released firmware, replaced in tests. */
+	fetchFile?: FetchFile;
 }
 
 const MAX_BODY = 128 * 1024;
@@ -56,7 +59,8 @@ function side(value: unknown, name: string): number {
 	return value as number;
 }
 
-export function createApp({ store, apps, pairHint, addressHeader }: Options) {
+export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: Options) {
+	const setup = createSetup(fetchFile);
 	const registrations = new Limit(20, 60 * 60_000);
 	const wrongCodes = new Limit(50, 10 * 60_000);
 	const wrongKeys = new Limit(100, 10 * 60_000);
@@ -124,7 +128,8 @@ export function createApp({ store, apps, pairHint, addressHeader }: Options) {
 		}
 		if (data.kind !== 'choice') throw new HttpError(400, 'kind must be choice, menu or exit');
 		// Someone may press just as the card changes. A press only counts for the card it was meant for.
-		if (!card || data.card !== card.id) throw new HttpError(409, 'card has changed');
+		if (!card || data.card !== encodeURIComponent(card.id))
+			throw new HttpError(409, 'card has changed');
 		const choice = card.choices[Number.isInteger(data.index) ? (data.index as number) : -1];
 		if (!choice) throw new HttpError(400, 'index must be the index of a choice');
 		store.addInput(device.id, { kind: 'choice', card: card.id, choice: choice.id });
@@ -136,7 +141,7 @@ export function createApp({ store, apps, pairHint, addressHeader }: Options) {
 		const at = `${request.method} ${url.pathname}`;
 		switch (at) {
 			case 'GET /':
-				return new Response('emine-esp32 server\n');
+				return Response.redirect('/setup', 302);
 			case 'GET /health':
 				return store.ready() ? json({ ok: true }) : json({ ok: false }, 503);
 			case 'POST /v1/devices': {
@@ -189,6 +194,8 @@ export function createApp({ store, apps, pairHint, addressHeader }: Options) {
 				return new Response(null, { status: 204 });
 			}
 		}
+		const page = request.method === 'GET' ? await setup(url.pathname) : null;
+		if (page) return page;
 		throw new HttpError(404, 'not found');
 	}
 

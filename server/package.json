@@ -14,7 +14,8 @@
 		"samples": "bun scripts/samples.ts"
 	},
 	"dependencies": {
-		"@napi-rs/canvas": "^1.2.1"
+		"@napi-rs/canvas": "^1.2.1",
+		"esp-web-tools": "10.5.2"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.12",

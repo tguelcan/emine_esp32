@@ -28,3 +28,9 @@ export const SAMPLES: Record<string, object> = {
 	},
 	timer: { eyebrow: 'Pasta', headline: '8 minutes left', progress: 0.2, exit: 'Stop' }
 };
+
+/** Shown by the firmware itself, when it cannot ask the server. */
+export const BUILT_IN: Record<string, object> = {
+	setup: { headline: 'Set up Wi-Fi', lines: ['Connect the USB cable and', 'open the setup page.'] },
+	offline: { headline: 'No connection', lines: ['Trying again on its own.'] }
+};

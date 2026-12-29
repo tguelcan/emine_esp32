@@ -25,8 +25,8 @@ jobs:
       - run: bun run samples
       - uses: actions/upload-artifact@v4
         with:
-          name: frames
-          path: firmware/main/frames.bin
+          name: pictures
+          path: firmware/main/*.bin
   firmware:
     needs: server
     runs-on: ubuntu-latest
@@ -35,11 +35,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: frames
+          name: pictures
           path: firmware/main
       - run: . $IDF_PATH/export.sh && cd firmware && idf.py build && ./merge.sh
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: firmware
-          path: firmware/build/emine-esp32.bin
+          path: |
+            firmware/build/emine-esp32.bin
+            firmware/build/parts
+  # The setup page always offers the newest build of main.
+  release:
+    if: ${{ github.event_name == 'push' }}
+    needs: firmware
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+      - run: |
+          gh release view firmware || gh release create firmware --target "$GITHUB_SHA" --title "Firmware" --notes "The newest build of main. Install it from the setup page, see the readme."
+          gh release upload firmware emine-esp32.bin parts/* --clobber

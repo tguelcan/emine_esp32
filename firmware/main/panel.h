@@ -4,7 +4,9 @@
 #include <stdint.h>
 
 // 2.13 inch e-paper: 250 lines of 16 bytes, 122 dots of each are visible. Bit 1 is white.
-#define PANEL_BYTES (16 * 250)
+#define PANEL_WIDTH 250
+#define PANEL_HEIGHT 122
+#define PANEL_BYTES (16 * PANEL_WIDTH)
 
 void panel_init(void);
 // Shows a frame, then lets the panel sleep. False if it does not answer.

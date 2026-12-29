@@ -1,62 +1,84 @@
-// Demo: shows the sample cards on the CrowPanel 2.13 inch. Turning the dial moves through them,
-// any other button goes back to the first one. It does not use the network yet.
-#include "driver/gpio.h"
+// Shows the card the server sends and answers with the dial and two buttons.
+#include <string.h>
+
+#include "esp_check.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "improv.h"
+#include "keys.h"
+#include "net.h"
+#include "nvs_flash.h"
 #include "panel.h"
 
-#define KEY_EXIT 1
-#define KEY_MENU 2
-#define KEY_DOWN 4
-#define KEY_PRESS 5
-#define KEY_UP 6
+extern const uint8_t setup_picture[] asm("_binary_setup_bin_start");
+extern const uint8_t offline_picture[] asm("_binary_offline_bin_start");
 
-extern const uint8_t frames_start[] asm("_binary_frames_bin_start");
-extern const uint8_t frames_end[] asm("_binary_frames_bin_end");
+static const char *TAG = "desk";
+static uint8_t shown[PANEL_BYTES];
+static bool shown_valid;
 
-static const int keys[] = {KEY_EXIT, KEY_MENU, KEY_DOWN, KEY_PRESS, KEY_UP};
-#define KEY_COUNT (sizeof keys / sizeof keys[0])
-
-// Waits for a new press (buttons pull to 0) and returns its pin.
-static int next_key(void) {
-  bool armed[KEY_COUNT] = {0};
-  int held[KEY_COUNT] = {0};
-  for (;;) {
-    for (size_t i = 0; i < KEY_COUNT; i++) {
-      if (gpio_get_level(keys[i])) {
-        armed[i] = true;
-        held[i] = 0;
-      } else if (armed[i] && ++held[i] == 2) {
-        return keys[i];
-      }
-    }
-    vTaskDelay(pdMS_TO_TICKS(10));
-  }
+static void show(const uint8_t *picture) {
+  if (shown_valid && !memcmp(shown, picture, PANEL_BYTES)) return;
+  bool ok = panel_show(picture, shown_valid ? shown : NULL);
+  memcpy(shown, picture, PANEL_BYTES);
+  shown_valid = ok;
+  ESP_LOGI(TAG, "picture shown: %s", ok ? "ok" : "failed");
 }
 
 void app_main(void) {
-  uint64_t mask = 0;
-  for (size_t i = 0; i < KEY_COUNT; i++) mask |= 1ULL << keys[i];
-  gpio_config_t in = {.pin_bit_mask = mask, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
-  ESP_ERROR_CHECK(gpio_config(&in));
-  panel_init();
+  esp_err_t err = nvs_flash_init();
+  if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    ESP_ERROR_CHECK(nvs_flash_erase());
+    err = nvs_flash_init();
+  }
+  ESP_ERROR_CHECK(err);
 
-  const int count = (frames_end - frames_start) / PANEL_BYTES;
-  int frame = 0;
-  const uint8_t *shown = NULL;
+  QueueHandle_t events = xQueueCreate(8, sizeof(int));
+  panel_init();
+  keys_start(events);
+  improv_start();
+  net_start(events);
+
+  static picture_t picture;
+  int choice = 0;
+  bool answered = false;
   for (;;) {
-    const uint8_t *picture = frames_start + frame * PANEL_BYTES;
-    bool ok = panel_show(picture, shown);
-    shown = picture;
-    ESP_LOGI("demo", "card %d of %d: %s", frame + 1, count, ok ? "ok" : "failed");
-    int before = frame;
-    while (frame == before) {
-      switch (next_key()) {
-        case KEY_DOWN: frame = (frame + 1) % count; break;
-        case KEY_UP: frame = (frame + count - 1) % count; break;
-        default: frame = 0;
+    net_state_t state = net_state();
+    // Turning the dial quickly draws only where it ends up.
+    if (uxQueueMessagesWaiting(events)) goto next;
+    if (state == NET_SETUP) show(setup_picture);
+    else if (state == NET_OFFLINE) show(offline_picture);
+    else if (picture.frames) show(picture.pixels + choice * PANEL_BYTES);
+
+  next:;
+    int event;
+    xQueueReceive(events, &event, portMAX_DELAY);
+    if (event == EVENT_NET) {
+      uint32_t version = picture.version;
+      net_picture(&picture);
+      if (picture.version != version) {
+        choice = picture.focus;
+        answered = false;
       }
+      continue;
+    }
+    ESP_LOGI(TAG, "key %d", event);
+    if (state != NET_ONLINE || !picture.frames) continue;
+    switch (event) {
+      case KEY_DOWN:
+        if (!answered && choice < picture.frames - 1) choice++;
+        break;
+      case KEY_UP:
+        if (!answered && choice > 0) choice--;
+        break;
+      case KEY_PRESS:
+        // One answer per card. The next picture opens the dial again.
+        if (!answered) net_answer("choice", picture.card, choice);
+        answered = true;
+        break;
+      case KEY_MENU: net_answer("menu", "", 0); break;
+      case KEY_EXIT: net_answer("exit", "", 0); break;
     }
   }
 }
