@@ -119,6 +119,7 @@ export class Store {
 
 	show(id: string, card: Card): void {
 		this.cards.set(id, card);
+		this.wake(`device ${id}`);
 	}
 
 	clear(id: string): void {
@@ -130,7 +131,7 @@ export class Store {
 		const at = new Date(this.now()).toISOString();
 		const entry = { ...input, seq: ++this.seq, device: id, at };
 		this.inputs.set(app, [...(this.inputs.get(app) ?? []), entry].slice(-MAX_INPUTS));
-		for (const wake of this.waiting.get(app) ?? []) wake();
+		this.wake(`app ${app}`);
 	}
 
 	/** Everything on the app's devices after `seq`. Older entries count as received and are dropped. */
@@ -140,14 +141,27 @@ export class Store {
 		return rest;
 	}
 
-	/** Resolves with the next press on one of the app's devices, or after `ms`. */
+	private wake(key: string): void {
+		for (const done of this.waiting.get(key) ?? []) done();
+	}
+
+	nextCard(id: string, ms: number, signal?: AbortSignal): Promise<void> {
+		return this.next(`device ${id}`, ms, signal);
+	}
+
 	nextInput(app: string, ms: number, signal?: AbortSignal): Promise<void> {
+		return this.next(`app ${app}`, ms, signal);
+	}
+
+	/** Resolves with the next press for an app, with the next card for a device, or after `ms`. */
+	private next(key: string, ms: number, signal?: AbortSignal): Promise<void> {
 		return new Promise((resolve) => {
-			const waiting = this.waiting.get(app) ?? new Set();
-			this.waiting.set(app, waiting);
+			const waiting = this.waiting.get(key) ?? new Set();
+			this.waiting.set(key, waiting);
 			const done = () => {
 				clearTimeout(timer);
 				waiting.delete(done);
+				if (!waiting.size) this.waiting.delete(key);
 				signal?.removeEventListener('abort', done);
 				resolve();
 			};

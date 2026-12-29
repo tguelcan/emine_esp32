@@ -7,7 +7,7 @@ Every key goes into `Authorization: Bearer <key>`. Errors answer `{"error": "...
 | Request | Answer |
 | --- | --- |
 | `POST /v1/devices` `{"width":250,"height":122}` | `201` `{"id","token","code","minutes"}`. The token is the device's key and is shown only here. |
-| `GET /v1/frame` | `200` with the picture, `204` nothing to show, `304` unchanged (send `If-None-Match`), `401` register again |
+| `GET /v1/frame` | `200` with the picture, `204` nothing to show, `304` unchanged (send `If-None-Match`), `401` register again. With `?wait=25` an unchanged picture waits up to that many seconds for the next one. |
 | `POST /v1/input` `{"kind":"choice","card":"…","index":0}` | `204`, or `409` if the card has changed in the meantime |
 | `POST /v1/input` `{"kind":"menu"}` or `{"kind":"exit"}` | `204` |
 

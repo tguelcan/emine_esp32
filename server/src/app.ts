@@ -104,16 +104,24 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 		};
 	}
 
-	async function frame(request: Request): Promise<Response> {
+	async function frame(request: Request, url: URL): Promise<Response> {
+		const wait = whole(url, 'wait', MAX_WAIT_SECONDS);
 		const device = deviceOf(request);
+		const known = request.headers.get('if-none-match');
+		const answer = await picture(device, known);
+		if (!wait || answer.status !== 304) return answer;
+		await store.nextCard(device.id, wait * 1000, request.signal);
+		return picture(deviceOf(request), known);
+	}
+
+	async function picture(device: Device, known: string | null): Promise<Response> {
 		const card = device.code ? pairingCard(device.code) : store.card(device.id);
 		if (!card) return new Response(null, { status: 204 });
 		const frames = await renderFrames(card, device);
 		const bytes = Buffer.concat(frames);
 		const etag = `"${new Bun.CryptoHasher('sha256').update(`${card.id}\0${card.focus}\0`).update(bytes).digest('hex').slice(0, 32)}"`;
 		const headers = { etag, 'cache-control': 'no-store' };
-		if (request.headers.get('if-none-match') === etag)
-			return new Response(null, { status: 304, headers });
+		if (known === etag) return new Response(null, { status: 304, headers });
 		return new Response(bytes, {
 			headers: {
 				...headers,
@@ -163,7 +171,7 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 				return json({ ...made, minutes: CODE_MINUTES }, 201);
 			}
 			case 'GET /v1/frame':
-				return frame(request);
+				return frame(request, url);
 			case 'POST /v1/input':
 				return input(request);
 			case 'GET /v1/inputs': {

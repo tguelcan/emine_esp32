@@ -111,6 +111,16 @@ describe('cards', () => {
 		});
 		expect(again.status).toBe(304);
 	});
+	test('a device that waits gets the next card right away', async () => {
+		const device = await pair();
+		await call('PUT', `/v1/devices/${device.id}/card`, KEY, card);
+		const etag = (await call('GET', '/v1/frame', device.token)).headers.get('etag') ?? '';
+		const known = { 'if-none-match': etag };
+		const waiting = call('GET', '/v1/frame?wait=25', device.token, undefined, known);
+		await Bun.sleep(5);
+		await call('PUT', `/v1/devices/${device.id}/card`, KEY, { ...card, id: 'next' });
+		expect((await waiting).headers.get('x-card')).toBe('next');
+	});
 	test('another app can neither see nor change the device', async () => {
 		const { id } = await pair();
 		expect((await call('PUT', `/v1/devices/${id}/card`, OTHER, card)).status).toBe(404);

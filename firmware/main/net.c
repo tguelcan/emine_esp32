@@ -22,6 +22,9 @@
 #define REGISTER_RETRY_MS 60000
 #define OFFLINE_AFTER_MS 120000
 #define JOIN_MS 20000
+// After a press the next card follows within moments, so wait for it instead of asking again.
+#define PATH_FRAME "/v1/frame"
+#define PATH_FRAME_SOON PATH_FRAME "?wait=5"
 
 #define BIT_IP BIT0
 #define BIT_FAILED BIT1
@@ -250,7 +253,7 @@ static void run(void *arg) {
         wait_ms = REGISTER_RETRY_MS;
       } else {
         if (pressed) send_answer(http, &answer);
-        status = call(http, "/v1/frame", NULL);
+        status = call(http, pressed ? PATH_FRAME_SOON : PATH_FRAME, NULL);
       }
     }
     if (status == 200) take_picture();
