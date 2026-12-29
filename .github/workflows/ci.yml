@@ -37,7 +37,7 @@ jobs:
         with:
           name: pictures
           path: firmware/main
-      - run: . $IDF_PATH/export.sh && cd firmware && idf.py build && ./merge.sh
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && . $IDF_PATH/export.sh && cd firmware && idf.py build && ./merge.sh
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
