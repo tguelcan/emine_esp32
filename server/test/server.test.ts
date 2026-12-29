@@ -196,10 +196,46 @@ describe('drawing', () => {
 		expect(bytes.subarray(1).every((byte) => byte === 0xff)).toBe(true);
 	});
 	test('text that is too long never reaches the button labels', async () => {
-		const long = { id: 'l', headline: 'Wort '.repeat(20), lines: ['Zeile '.repeat(12)] };
-		const [bytes] = await renderFrames(parseCard(long), screen);
-		// The last 32 panel lines are the 32 columns on the right.
-		expect(bytes?.subarray(-32 * 16).every((byte) => byte === 0xff)).toBe(true);
+		const corners = async (input: object) => {
+			const [bytes] = await renderFrames(
+				parseCard({ id: 'l', menu: 'Menu', exit: 'Back', ...input }),
+				screen
+			);
+			// Panel lines are screen columns: the last 26 of them, without the middle of the screen.
+			return Array.from({ length: 26 }, (_, i) => {
+				const at = (screen.width - 26 + i) * 16;
+				return [
+					...(bytes?.subarray(at, at + 2) ?? []),
+					...(bytes?.subarray(at + 13, at + 15) ?? [])
+				];
+			});
+		};
+		const long = {
+			headline: 'Wort '.repeat(20),
+			lines: ['Zeile '.repeat(12), 'Zeile '.repeat(12), 'Zeile '.repeat(12)]
+		};
+		expect(await corners(long)).toEqual(await corners({ headline: '.' }));
+	});
+	test('a card that is too full gives up its image and lines, never a choice', async () => {
+		const png = createCanvas(62, 122);
+		png.getContext('2d').fillRect(0, 0, 62, 122);
+		const choices = ['Yes, book it for all of us', 'No', 'Later'].map((label, i) => ({
+			id: `${i}`,
+			label
+		}));
+		const full = {
+			id: 'f',
+			headline: 'Wort '.repeat(20).trim(),
+			lines: ['One', 'Two', 'Three'],
+			choices
+		};
+		const { image, lines, ...bare } = {
+			...full,
+			image: png.toBuffer('image/png').toString('base64')
+		};
+		expect(await renderFrames(parseCard({ ...bare, lines, image }), screen)).toEqual(
+			await renderFrames(parseCard(bare), screen)
+		);
 	});
 });
 

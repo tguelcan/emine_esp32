@@ -48,8 +48,9 @@ first line is the leftmost column, from top to bottom. The highest bit comes fir
 ```
 
 Up to three lines and three choices. Short choices become buttons, long ones become rows. The image
-stands at the bottom left, 83 dots wide at most. Put the choice that does no harm into `focus`, so
-an accidental press has no effect.
+stands at the bottom left, 83 dots wide at most, and the text starts right beside it. A PNG that is 122
+dots high keeps every dot as drawn. Put the choice that does no harm into `focus`, so
+an accidental press has no effect. If a card is too full, the image goes first, then the last lines.
 
 Cards are gone after a restart of the server. `run` then has a new value, and the app sends its current
 cards again.

@@ -15,8 +15,11 @@ export interface Screen {
 const THRESHOLD = 170;
 const SMALL = 13;
 const LABEL = 11;
-/** Room for the button labels on the right. */
-const STRIP = 32;
+/** Space kept free at the right edge. */
+const EDGE = 5;
+/** The button labels stand in the right corners. Text beside them stops this far before the label. */
+const LABEL_GAP = 7;
+const LABEL_ZONE = 21;
 const IMAGE = 83;
 
 type Weight = 'Paper' | 'PaperBold';
@@ -81,7 +84,14 @@ function headline(ctx: SKRSContext2D, value: string, x: number, width: number): 
 		font(ctx, size, 'PaperBold');
 		if (ctx.measureText(value).width <= width) return textBlock(ctx, [value], x, size, 'PaperBold');
 	}
-	return textBlock(ctx, wrap(ctx, value, width, 2), x, 14, 'PaperBold');
+	// Two lines of similar length, so that no single word is left on the second one.
+	let lines = wrap(ctx, value, width, 2);
+	for (let narrow = width - 4; lines.join(' ') === value; narrow -= 4) {
+		const next = wrap(ctx, value, narrow, 2);
+		if (next.join(' ') !== value) break;
+		lines = next;
+	}
+	return textBlock(ctx, lines, x, 14, 'PaperBold');
 }
 
 function buttons(ctx: SKRSContext2D, card: Card, focus: number, x: number, width: number) {
@@ -149,6 +159,64 @@ function bar(ctx: SKRSContext2D, progress: number, x: number, width: number): Bl
 	};
 }
 
+interface Placed {
+	block: Block;
+	y: number;
+}
+
+/** The parts of a card from top to bottom, each still open in its width. */
+function parts(ctx: SKRSContext2D, card: Card, focus: number, x: number) {
+	const small = (value: string) => (width: number) => {
+		font(ctx, SMALL, 'Paper');
+		return textBlock(ctx, [shorten(ctx, value, width)], x, SMALL, 'Paper');
+	};
+	const out: ((width: number) => Block)[] = [];
+	const { eyebrow, headline: title, progress } = card;
+	if (eyebrow) out.push(small(eyebrow));
+	if (title) out.push((width) => headline(ctx, title, x, width));
+	out.push(...card.lines.map(small));
+	if (progress !== undefined) out.push((width) => bar(ctx, progress, x, width));
+	if (card.choices.length)
+		out.push((width) => buttons(ctx, card, focus, x, width) ?? rows(ctx, card, focus, x, width));
+	return out;
+}
+
+/**
+ * Centres the parts. Each one uses the full width unless it ends up beside a button label; narrowing
+ * a part can move the others, so this repeats until nothing changes.
+ */
+function layout(ctx: SKRSContext2D, card: Card, screen: Screen, focus: number, x: number) {
+	const room = (label: string | undefined) => {
+		font(ctx, LABEL, 'Paper');
+		const taken = label ? Math.ceil(ctx.measureText(label).width) + LABEL_GAP : 0;
+		return screen.width - EDGE - taken - x;
+	};
+	const [full, besideMenu, besideExit] = [room(undefined), room(card.menu), room(card.exit)];
+	const makers = parts(ctx, card, focus, x);
+	const widths = makers.map(() => full);
+	for (;;) {
+		const blocks = makers.map((make, i) => make(widths[i] ?? full));
+		const content = blocks.reduce((sum, block) => sum + block.height, 0);
+		const free = screen.height - content;
+		const gap = Math.max(0, Math.min(4, Math.floor(free / (blocks.length + 1))));
+		let y = Math.max(0, Math.round((free - gap * (blocks.length - 1)) / 2));
+		let changed = false;
+		const placed: Placed[] = blocks.map((block, i) => {
+			const top = y;
+			y += block.height + gap;
+			const width = Math.min(
+				widths[i] ?? full,
+				top < LABEL_ZONE ? besideMenu : full,
+				top + block.height > screen.height - LABEL_ZONE ? besideExit : full
+			);
+			if (width !== widths[i]) changed = true;
+			widths[i] = width;
+			return { block, y: top };
+		});
+		if (!changed) return { placed, fits: free >= 0 };
+	}
+}
+
 /** Draws one card in shades of grey. The device only ever sees the packed result of `pack`. */
 async function paint(card: Card, screen: Screen, focus: number) {
 	const canvas = createCanvas(screen.width, screen.height);
@@ -158,43 +226,31 @@ async function paint(card: Card, screen: Screen, focus: number) {
 	ctx.strokeStyle = '#000';
 	ctx.lineWidth = 1;
 
-	let x = 18;
-	if (card.image) {
-		const picture = await loadImage(Buffer.from(card.image));
-		const scale = Math.min(IMAGE / picture.width, screen.height / picture.height);
-		const w = Math.round(picture.width * scale);
+	const picture = card.image ? await loadImage(Buffer.from(card.image)) : undefined;
+	const scale = picture ? Math.min(IMAGE / picture.width, screen.height / picture.height) : 0;
+	const w = picture ? Math.round(picture.width * scale) : 0;
+	const plain = 18;
+
+	// Choices must never be cut off: if a card is too full, the image goes first, then the lines.
+	let withPicture = Boolean(picture);
+	let plan = layout(ctx, card, screen, focus, withPicture ? w + 8 : plain);
+	if (!plan.fits && withPicture) {
+		withPicture = false;
+		plan = layout(ctx, card, screen, focus, plain);
+	}
+	for (let left = card.lines.length - 1; !plan.fits && left >= 0; left--)
+		plan = layout(ctx, { ...card, lines: card.lines.slice(0, left) }, screen, focus, plain);
+	if (picture && withPicture) {
 		const h = Math.round(picture.height * scale);
-		ctx.drawImage(picture, Math.round((IMAGE - w) / 2), screen.height - h, w, h);
-		x = IMAGE + 8;
+		ctx.drawImage(picture, 0, screen.height - h, w, h);
 	}
-	const width = screen.width - STRIP - 4 - x;
-
-	const small = (value: string) => {
-		font(ctx, SMALL, 'Paper');
-		return textBlock(ctx, [shorten(ctx, value, width)], x, SMALL, 'Paper');
-	};
-	const blocks: Block[] = [];
-	if (card.eyebrow) blocks.push(small(card.eyebrow));
-	if (card.headline) blocks.push(headline(ctx, card.headline, x, width));
-	blocks.push(...card.lines.map(small));
-	if (card.progress !== undefined) blocks.push(bar(ctx, card.progress, x, width));
-	if (card.choices.length)
-		blocks.push(buttons(ctx, card, focus, x, width) ?? rows(ctx, card, focus, x, width));
-
-	const content = blocks.reduce((sum, block) => sum + block.height, 0);
-	const free = screen.height - content;
-	const gap = Math.max(0, Math.min(4, Math.floor(free / (blocks.length + 1))));
-	let y = Math.max(0, Math.round((free - gap * (blocks.length - 1)) / 2));
-	for (const block of blocks) {
-		block.draw(y);
-		y += block.height + gap;
-	}
+	for (const { block, y } of plan.placed) block.draw(y);
 
 	font(ctx, LABEL, 'Paper');
 	ctx.fillStyle = '#000';
 	ctx.textAlign = 'right';
-	if (card.menu) ctx.fillText(card.menu, screen.width - 5, 16);
-	if (card.exit) ctx.fillText(card.exit, screen.width - 5, screen.height - 9);
+	if (card.menu) ctx.fillText(card.menu, screen.width - EDGE, 16);
+	if (card.exit) ctx.fillText(card.exit, screen.width - EDGE, screen.height - 9);
 	return ctx;
 }
 
