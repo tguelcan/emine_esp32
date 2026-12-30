@@ -266,7 +266,10 @@ describe('setup page', () => {
 		const page = await call('GET', '/setup');
 		expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
 		const script = /src="([^"]+)"/.exec(await page.text())?.[1] ?? '';
-		expect((await call('GET', script)).status).toBe(200);
+		const loaded = await call('GET', script);
+		expect(loaded.headers.get('content-type')).toContain('text/javascript');
+		const installer = /import '([^']+)'/.exec(await loaded.text())?.[1] ?? '';
+		expect((await call('GET', installer)).status).toBe(200);
 	});
 	test('serves no other files', async () => {
 		for (const path of [

@@ -25,6 +25,9 @@ Open `/setup` on the server in Chrome or Edge on a computer, connect the device 
 the steps. The page installs the newest build of `main` and asks for the Wi-Fi
 ([Improv](https://www.improv-wifi.com/serial/)). The password goes over the cable, never to the server.
 
+“Connect” uses the serial port, which needs a driver for the CH340 USB chip. If the device is missing
+from the list, as on most Macs, “Connect without a driver” talks to the chip directly over WebUSB.
+
 ## Device
 
 [Elecrow CrowPanel ESP32 E-Paper 2.13"](https://github.com/Elecrow-RD/CrowPanel-ESP32-2.13-E-paper-HMI-Display-with-122-250):
