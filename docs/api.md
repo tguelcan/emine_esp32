@@ -8,12 +8,12 @@ Every key goes into `Authorization: Bearer <key>`. Errors answer `{"error": "...
 | --- | --- |
 | `POST /v1/devices` `{"width":250,"height":122}` | `201` `{"id","token","code","minutes"}`. The token is the device's key and is shown only here. |
 | `GET /v1/frame` | `200` with the picture, `204` nothing to show, `304` unchanged (send `If-None-Match`), `401` register again. A device that lost its app or whose code ran out gets the picture of a fresh code, its key stays the same. With `?wait=25` an unchanged picture waits up to that many seconds for the next one. |
-| `POST /v1/input` `{"kind":"choice","card":"…","index":0}` | `204`, or `409` if the card has changed in the meantime |
+| `POST /v1/input` `{"kind":"choice","card":"…","index":0}` | `204`, or `409` if the card has changed in the meantime or has no choices |
 | `POST /v1/input` `{"kind":"menu"}` or `{"kind":"exit"}` | `204` |
 
 Until an app has claimed the device, the picture shows the pairing code.
 
-**Picture:** `X-Frames` pictures follow each other, one per choice, each with that choice selected.
+**Picture:** `X-Frames` pictures follow each other, one per choice, each with that choice selected, or one per page.
 The dial moves through them without asking the server. `X-Focus` is the one to start with, `X-Card`
 is the id of the card, percent-encoded. Send it back in `card` just as it came.
 
@@ -44,6 +44,19 @@ first line is the leftmost column, from top to bottom. The highest bit comes fir
   "menu": "Menu",
   "exit": "Back",
   "image": "<PNG as base64>"
+}
+```
+
+Instead of `choices` a card can have `pages`: up to two more pages that the dial turns to, each with
+`eyebrow`, `headline`, `lines` and `menu`. The image stays, small dots next to the dial show the page.
+Pressing goes back to the first page and tells the app nothing.
+
+```json
+{
+  "id": "day",
+  "eyebrow": "Thursday, 31 December",
+  "headline": "Nothing else today",
+  "pages": [{ "eyebrow": "Tomorrow", "headline": "15:00 Walk", "menu": "Today" }]
 }
 ```
 

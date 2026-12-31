@@ -4,6 +4,14 @@ export interface Choice {
 	label: string;
 }
 
+/** What one page says. The image of the card stays the same on all of them. */
+export interface Page {
+	eyebrow?: string;
+	headline?: string;
+	lines: string[];
+	menu?: string;
+}
+
 export interface Card {
 	id: string;
 	/** Small line above the headline. */
@@ -21,6 +29,8 @@ export interface Card {
 	exit?: string;
 	/** PNG for the left side, drawn in black and white. */
 	image?: Uint8Array;
+	/** Further pages, reached with the dial. Only for cards without choices. */
+	pages: Page[];
 }
 
 export class InvalidCard extends Error {}
@@ -71,6 +81,17 @@ function image(value: unknown): Uint8Array | undefined {
 	return bytes;
 }
 
+function page(f: Fields, at = ''): Page {
+	return {
+		eyebrow: optionalText(f.eyebrow, `${at}eyebrow`, 80),
+		headline: optionalText(f.headline, `${at}headline`, 120),
+		lines: list(f.lines, `${at}lines`, 3).map((line, i) => text(line, `${at}lines[${i}]`, 80)),
+		menu: optionalText(f.menu, `${at}menu`, 10)
+	};
+}
+
+const isEmpty = ({ eyebrow, headline, lines }: Page) => !eyebrow && !headline && !lines.length;
+
 export function parseCard(input: unknown): Card {
 	const f = fields(input, 'card');
 	const choices = list(f.choices, 'choices', 3).map((entry, i) => {
@@ -90,19 +111,24 @@ export function parseCard(input: unknown): Card {
 	const progress = f.progress;
 	if (progress !== undefined && !(typeof progress === 'number' && progress >= 0 && progress <= 1))
 		throw new InvalidCard('progress must be between 0 and 1');
+	// The device keeps three pictures: this card and two more.
+	const pages = list(f.pages, 'pages', 2).map((entry, i) => {
+		const more = page(fields(entry, `pages[${i}]`), `pages[${i}].`);
+		if (isEmpty(more)) throw new InvalidCard(`pages[${i}] has nothing to show`);
+		return more;
+	});
+	if (pages.length && choices.length)
+		throw new InvalidCard('a card has either choices or pages, the dial cannot do both');
 	const card: Card = {
 		id: text(f.id, 'id', 64),
-		eyebrow: optionalText(f.eyebrow, 'eyebrow', 80),
-		headline: optionalText(f.headline, 'headline', 120),
-		lines: list(f.lines, 'lines', 3).map((line, i) => text(line, `lines[${i}]`, 80)),
+		...page(f),
 		progress: progress as number | undefined,
 		choices,
 		focus: focus as number,
-		menu: optionalText(f.menu, 'menu', 10),
 		exit: optionalText(f.exit, 'exit', 10),
-		image: image(f.image)
+		image: image(f.image),
+		pages
 	};
-	if (!card.eyebrow && !card.headline && !card.lines.length && !card.choices.length)
-		throw new InvalidCard('card has nothing to show');
+	if (isEmpty(card) && !card.choices.length) throw new InvalidCard('card has nothing to show');
 	return card;
 }

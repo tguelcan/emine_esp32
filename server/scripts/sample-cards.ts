@@ -26,6 +26,14 @@ export const SAMPLES: Record<string, object> = {
 		menu: 'Menu',
 		exit: 'Later'
 	},
+	pages: {
+		eyebrow: 'Thu, 31 December',
+		headline: 'Nothing else today',
+		pages: [
+			{ eyebrow: 'Tomorrow, 1 January', headline: '15:00 Walk', menu: 'Today' },
+			{ eyebrow: 'The days after', lines: ['Sat 11:00 Brunch', 'Mon 09:30 Call'], menu: 'Today' }
+		]
+	},
 	timer: { eyebrow: 'Pasta', headline: '8 minutes left', progress: 0.2, exit: 'Stop' }
 };
 

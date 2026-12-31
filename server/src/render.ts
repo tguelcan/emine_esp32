@@ -21,6 +21,8 @@ const EDGE = 5;
 const LABEL_GAP = 7;
 const LABEL_ZONE = 21;
 const IMAGE = 83;
+/** One dot per page at the right edge, next to the dial. */
+const PAGE_DOT = { radius: 2.5, step: 10, zone: 12 };
 
 type Weight = 'Paper' | 'PaperBold';
 
@@ -189,7 +191,7 @@ function layout(ctx: SKRSContext2D, card: Card, screen: Screen, focus: number, x
 	const room = (label: string | undefined) => {
 		font(ctx, LABEL, 'Paper');
 		const taken = label ? Math.ceil(ctx.measureText(label).width) + LABEL_GAP : 0;
-		return screen.width - EDGE - taken - x;
+		return screen.width - EDGE - Math.max(taken, card.pages.length ? PAGE_DOT.zone : 0) - x;
 	};
 	const [full, besideMenu, besideExit] = [room(undefined), room(card.menu), room(card.exit)];
 	const makers = parts(ctx, card, focus, x);
@@ -217,8 +219,25 @@ function layout(ctx: SKRSContext2D, card: Card, screen: Screen, focus: number, x
 	}
 }
 
-/** Draws one card in shades of grey. The device only ever sees the packed result of `pack`. */
-async function paint(card: Card, screen: Screen, focus: number) {
+function pageDots(ctx: SKRSContext2D, count: number, current: number, screen: Screen) {
+	const { radius, step } = PAGE_DOT;
+	const x = screen.width - EDGE - radius;
+	const top = screen.height / 2 - ((count - 1) * step) / 2;
+	for (let i = 0; i < count; i++) {
+		ctx.beginPath();
+		ctx.arc(x, top + i * step, i === current ? radius + 0.5 : radius - 0.5, 0, Math.PI * 2);
+		if (i === current) ctx.fill();
+		else ctx.stroke();
+	}
+}
+
+/**
+ * Draws one card in shades of grey. The device only ever sees the packed result of `pack`.
+ * `focus` is the selected choice or the page.
+ */
+async function paint(first: Card, screen: Screen, focus: number) {
+	const page = focus ? first.pages[focus - 1] : undefined;
+	const card: Card = page ? { ...first, progress: undefined, menu: undefined, ...page } : first;
 	const canvas = createCanvas(screen.width, screen.height);
 	const ctx = canvas.getContext('2d');
 	ctx.fillStyle = '#fff';
@@ -245,6 +264,7 @@ async function paint(card: Card, screen: Screen, focus: number) {
 		ctx.drawImage(picture, 0, screen.height - h, w, h);
 	}
 	for (const { block, y } of plan.placed) block.draw(y);
+	if (first.pages.length) pageDots(ctx, first.pages.length + 1, focus, screen);
 
 	font(ctx, LABEL, 'Paper');
 	ctx.fillStyle = '#000';
@@ -283,17 +303,22 @@ export function pack(black: Uint8Array, { width, height }: Screen): Uint8Array {
 	return out;
 }
 
-/** One finished frame per choice, so turning the dial needs no network. */
+/** One finished frame per choice or page, so turning the dial needs no network. */
 export async function renderFrames(card: Card, screen: Screen): Promise<Uint8Array[]> {
-	const count = Math.max(1, card.choices.length);
+	const count = Math.max(card.choices.length, card.pages.length + 1);
 	return Promise.all(
 		Array.from({ length: count }, async (_, focus) => pack(await dots(card, screen, focus), screen))
 	);
 }
 
 /** The same dots as a PNG, for looking at a card without a device. */
-export async function renderPng(card: Card, screen: Screen, scale = 2): Promise<Buffer> {
-	const black = await dots(card, screen, card.focus);
+export async function renderPng(
+	card: Card,
+	screen: Screen,
+	scale = 2,
+	focus = card.focus
+): Promise<Buffer> {
+	const black = await dots(card, screen, focus);
 	const canvas = createCanvas(screen.width * scale, screen.height * scale);
 	const ctx = canvas.getContext('2d');
 	ctx.fillStyle = '#fff';

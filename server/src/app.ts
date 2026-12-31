@@ -109,7 +109,8 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 			headline: `${code.slice(0, 3)} ${code.slice(3)}`,
 			lines: pairHint ? [pairHint] : [],
 			choices: [],
-			focus: 0
+			focus: 0,
+			pages: []
 		};
 	}
 
@@ -155,6 +156,8 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 		// Someone may press just as the card changes. A press only counts for the card it was meant for.
 		if (!card || data.card !== encodeURIComponent(card.id))
 			throw new HttpError(409, 'card has changed');
+		// Nothing to choose. The device then fetches the picture again and is back on the first page.
+		if (!card.choices.length) throw new HttpError(409, 'card has no choices');
 		const choice = card.choices[Number.isInteger(data.index) ? (data.index as number) : -1];
 		if (!choice) throw new HttpError(400, 'index must be the index of a choice');
 		store.addInput(device, { kind: 'choice', card: card.id, choice: choice.id });

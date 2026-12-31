@@ -152,6 +152,30 @@ describe('cards', () => {
 			401
 		);
 	});
+	test('the dial turns pages, pressing goes back to the first one', async () => {
+		const device = await pair();
+		const put = (data: unknown) => call('PUT', `/v1/devices/${device.id}/card`, KEY, data);
+		const day = {
+			id: 'day',
+			headline: 'Today',
+			pages: [{ headline: 'Tomorrow' }, { lines: ['Later'] }]
+		};
+		expect((await put(day)).status).toBe(204);
+		const frame = await call('GET', '/v1/frame', device.token);
+		expect(frame.headers.get('x-frames')).toBe('3');
+		expect(frame.headers.get('x-focus')).toBe('0');
+		const bytes = Buffer.from(await frame.arrayBuffer());
+		const pages = [0, 1, 2].map((i) => bytes.subarray(i * FRAME, (i + 1) * FRAME).toString('hex'));
+		expect(new Set(pages).size).toBe(3);
+		const press = { kind: 'choice', card: 'day', index: 1 };
+		expect((await call('POST', '/v1/input', device.token, press)).status).toBe(409);
+		expect((await (await call('GET', '/v1/inputs', KEY)).json()).inputs).toEqual([]);
+		expect((await put({ ...day, choices: card.choices })).status).toBe(400);
+		expect((await put({ ...day, pages: [{}] })).status).toBe(400);
+		expect((await put({ ...day, pages: [1, 2, 3].map(() => ({ headline: 'x' })) })).status).toBe(
+			400
+		);
+	});
 	test('explains what is wrong with a card', async () => {
 		const { id } = await pair();
 		const put = (data: unknown) => call('PUT', `/v1/devices/${id}/card`, KEY, data);
