@@ -21,6 +21,9 @@ export interface Input {
 }
 
 export const CODE_MINUTES = 10;
+/** For a device this server knows nothing about any more. So far there is only this one. */
+const USUAL_SCREEN: Screen = { width: 250, height: 122 };
+const TOKEN = /^[\w-]{43}$/;
 const MAX_WAITING = 1000;
 const MAX_INPUTS = 1000;
 
@@ -64,14 +67,13 @@ export class Store {
 	}
 
 	/** Null when too many devices wait for their code at the same time. */
-	register(screen: Screen): { id: string; token: string; code: string } | null {
+	register(screen: Screen, token = random(32)): { id: string; token: string; code: string } | null {
 		this.db.query('DELETE FROM device WHERE app IS NULL AND expires <= ?').run(this.now());
 		const waiting = this.db
 			.query<{ n: number }, []>('SELECT count(*) AS n FROM device WHERE app IS NULL')
 			.get();
 		if ((waiting?.n ?? 0) >= MAX_WAITING) return null;
 		const id = random(9);
-		const token = random(32);
 		let code = randomCode();
 		while (this.db.query('SELECT 1 FROM device WHERE code = ?').get(code)) code = randomCode();
 		this.db
@@ -80,6 +82,18 @@ export class Store {
 			)
 			.run(id, hash(token), screen.width, screen.height, code, this.now() + CODE_MINUTES * 60_000);
 		return { id, token, code };
+	}
+
+	/**
+	 * A device whose code ran out or whose app let it go keeps its key and waits with a fresh code, as a new
+	 * device. That way it never gets stuck, not even when the server has lost its data.
+	 */
+	renew(token: string): boolean {
+		if (!TOKEN.test(token)) return false;
+		const screen = this.db
+			.query<Screen, [string]>('SELECT width, height FROM device WHERE token = ?')
+			.get(hash(token));
+		return this.register(screen ?? USUAL_SCREEN, token) !== null;
 	}
 
 	byToken(token: string): Device | null {
@@ -109,7 +123,7 @@ export class Store {
 	}
 
 	remove(id: string): void {
-		this.db.query('DELETE FROM device WHERE id = ?').run(id);
+		this.db.query('UPDATE device SET app = NULL, expires = 0 WHERE id = ?').run(id);
 		this.cards.delete(id);
 	}
 

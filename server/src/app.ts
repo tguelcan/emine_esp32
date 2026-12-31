@@ -82,9 +82,18 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 
 	function deviceOf(request: Request): Device {
 		const device = store.byToken(bearer(request));
-		// The device answers a 401 by registering again, which shows a fresh code.
 		if (!device) throw new HttpError(401, 'unknown device');
 		return device;
+	}
+
+	/** A device that lost its app gets a fresh code here. A 401 makes it register again. */
+	function showing(request: Request, address: string): Device {
+		const token = bearer(request);
+		const device = store.byToken(token);
+		if (device) return device;
+		if (!registrations.allows(address)) throw new HttpError(429, 'too many devices');
+		if (!store.renew(token)) throw new HttpError(401, 'unknown device');
+		return deviceOf(request);
 	}
 
 	function owned(request: Request, id: string, address: string): Device {
@@ -104,14 +113,14 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 		};
 	}
 
-	async function frame(request: Request, url: URL): Promise<Response> {
+	async function frame(request: Request, url: URL, address: string): Promise<Response> {
 		const wait = whole(url, 'wait', MAX_WAIT_SECONDS);
-		const device = deviceOf(request);
+		const device = showing(request, address);
 		const known = request.headers.get('if-none-match');
 		const answer = await picture(device, known);
 		if (!wait || answer.status !== 304) return answer;
 		await store.nextCard(device.id, wait * 1000, request.signal);
-		return picture(deviceOf(request), known);
+		return picture(showing(request, address), known);
 	}
 
 	async function picture(device: Device, known: string | null): Promise<Response> {
@@ -171,7 +180,7 @@ export function createApp({ store, apps, pairHint, addressHeader, fetchFile }: O
 				return json({ ...made, minutes: CODE_MINUTES }, 201);
 			}
 			case 'GET /v1/frame':
-				return frame(request, url);
+				return frame(request, url, address);
 			case 'POST /v1/input':
 				return input(request);
 			case 'GET /v1/inputs': {

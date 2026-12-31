@@ -165,8 +165,10 @@ static int call(esp_http_client_handle_t http, const char *path, const char *jso
   esp_err_t err = esp_http_client_perform(http);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "%s: %s", path, esp_err_to_name(err));
+    // The client reports a 401 without a login method as an error, but it is an answer like any other.
+    bool refused = err == ESP_ERR_NOT_SUPPORTED && esp_http_client_get_status_code(http) == 401;
     esp_http_client_close(http);
-    return 0;
+    return refused ? 401 : 0;
   }
   return esp_http_client_get_status_code(http);
 }

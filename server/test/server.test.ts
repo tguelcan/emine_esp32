@@ -75,11 +75,22 @@ describe('pairing', () => {
 		const device = await pair();
 		expect((await call('POST', '/v1/claims', OTHER, { code: device.code })).status).toBe(404);
 	});
-	test('a code ends after ten minutes and the device has to register again', async () => {
+	test('a code ends after ten minutes and the device shows a fresh one', async () => {
 		const device = await register();
 		time += 10 * 60_000;
 		expect((await call('POST', '/v1/claims', KEY, { code: device.code })).status).toBe(404);
-		expect((await call('GET', '/v1/frame', device.token)).status).toBe(401);
+		const frame = await call('GET', '/v1/frame', device.token);
+		expect(frame.headers.get('x-card')).toBe('pair');
+	});
+	test('a device this server does not know waits with a code, a made-up key does not', async () => {
+		const frame = await call('GET', '/v1/frame', 'a'.repeat(43));
+		expect(frame.headers.get('x-card')).toBe('pair');
+		expect((await call('GET', '/v1/frame', 'short')).status).toBe(401);
+	});
+	test('fresh codes are limited like new devices', async () => {
+		for (let i = 10; i < 30; i++)
+			expect((await call('GET', '/v1/frame', `${i}`.padEnd(43, 'a'))).status).toBe(200);
+		expect((await call('GET', '/v1/frame', 'b'.repeat(43))).status).toBe(429);
 	});
 	test('guessing codes stops', async () => {
 		const device = await register();
@@ -126,10 +137,14 @@ describe('cards', () => {
 		expect((await call('PUT', `/v1/devices/${id}/card`, OTHER, card)).status).toBe(404);
 		expect((await call('DELETE', `/v1/devices/${id}`, OTHER)).status).toBe(404);
 	});
-	test('a removed device loses access', async () => {
+	test('a removed device loses its card and waits with a fresh code', async () => {
 		const device = await pair();
+		await call('PUT', `/v1/devices/${device.id}/card`, KEY, card);
 		expect((await call('DELETE', `/v1/devices/${device.id}`, KEY)).status).toBe(204);
-		expect((await call('GET', '/v1/frame', device.token)).status).toBe(401);
+		expect((await call('POST', '/v1/input', device.token, { kind: 'menu' })).status).toBe(401);
+		const frame = await call('GET', '/v1/frame', device.token);
+		expect(frame.headers.get('x-card')).toBe('pair');
+		expect((await call('PUT', `/v1/devices/${device.id}/card`, KEY, card)).status).toBe(404);
 	});
 	test('a device key does not work as an app key', async () => {
 		const device = await pair();

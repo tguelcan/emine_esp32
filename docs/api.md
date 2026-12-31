@@ -7,7 +7,7 @@ Every key goes into `Authorization: Bearer <key>`. Errors answer `{"error": "...
 | Request | Answer |
 | --- | --- |
 | `POST /v1/devices` `{"width":250,"height":122}` | `201` `{"id","token","code","minutes"}`. The token is the device's key and is shown only here. |
-| `GET /v1/frame` | `200` with the picture, `204` nothing to show, `304` unchanged (send `If-None-Match`), `401` register again. With `?wait=25` an unchanged picture waits up to that many seconds for the next one. |
+| `GET /v1/frame` | `200` with the picture, `204` nothing to show, `304` unchanged (send `If-None-Match`), `401` register again. A device that lost its app or whose code ran out gets the picture of a fresh code, its key stays the same. With `?wait=25` an unchanged picture waits up to that many seconds for the next one. |
 | `POST /v1/input` `{"kind":"choice","card":"…","index":0}` | `204`, or `409` if the card has changed in the meantime |
 | `POST /v1/input` `{"kind":"menu"}` or `{"kind":"exit"}` | `204` |
 
@@ -28,7 +28,7 @@ first line is the leftmost column, from top to bottom. The highest bit comes fir
 | `PUT /v1/devices/:id/card` | `204` |
 | `DELETE /v1/devices/:id/card` | `204`, the device keeps its last picture |
 | `GET /v1/inputs?after=0&wait=25` | `{"run","inputs"}`: presses on all your devices, as `{"seq","device","kind","card","choice","at"}`. Waits up to `wait` seconds for the first one. Pass the last `seq` as `after` next time, that also confirms receipt. |
-| `DELETE /v1/devices/:id` | `204`, the device loses access |
+| `DELETE /v1/devices/:id` | `204`, the device loses its card and shows a fresh code |
 
 **Card:** only `id` and something to show are required.
 
